@@ -1,0 +1,138 @@
+name: release
+
+# Builds the Nuvola desktop app from the private Muntahi-Safwan/nuvola-desktop repository at tag v<version>, signs the
+# update bundles, and publishes the installers with latest.json as a release of this repository. It runs here because
+# Actions minutes are free on public repositories. Start it from the Actions tab: "release" → "Run workflow".
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, without the v (the tag v<version> must exist in nuvola-desktop)'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Muntahi-Safwan/nuvola-desktop
+          ref: v${{ inputs.version }}
+          token: ${{ secrets.NUVOLA_DESKTOP_READ_TOKEN }}
+      - name: Version matches Cargo.toml
+        run: |
+          want="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          if [ "$VERSION" != "$want" ]; then
+            echo "Version $VERSION doesn't match Cargo.toml version $want"
+            exit 1
+          fi
+      - name: Not released yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$VERSION is already released"
+            exit 1
+          fi
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: true
+      matrix:
+        # macos-14 is Apple Silicon: macOS builds are Apple Silicon only.
+        os: [windows-latest, macos-14, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      NUVOLA_GOOGLE_CLIENT_ID: 203398472223-jc66i9di7d9d1sopt0ouhvkuh7qm84vp.apps.googleusercontent.com
+      NUVOLA_GOOGLE_CLIENT_SECRET: ${{ secrets.NUVOLA_GOOGLE_CLIENT_SECRET }}
+      NUVOLA_SENTRY_DSN: ${{ secrets.NUVOLA_SENTRY_DSN }}
+      CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY }}
+      CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Muntahi-Safwan/nuvola-desktop
+          ref: v${{ inputs.version }}
+          token: ${{ secrets.NUVOLA_DESKTOP_READ_TOKEN }}
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libdbus-1-dev
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --locked
+      - name: Package
+        shell: bash
+        run: |
+          case "${{ runner.os }}" in
+            Windows) cargo packager --release --formats nsis ;;
+            macOS) cargo packager --release --formats dmg,app ;;
+            Linux) cargo packager --release --formats appimage,deb ;;
+          esac
+      - name: Every update bundle is signed
+        shell: bash
+        run: |
+          shopt -s nullglob
+          case "${{ runner.os }}" in
+            Windows) bundles=(target/release/*-setup.exe) ;;
+            macOS) bundles=(target/release/*.app.tar.gz) ;;
+            Linux) bundles=(target/release/*.AppImage) ;;
+          esac
+          [ ${#bundles[@]} -gt 0 ] || { echo "no update bundle was built"; exit 1; }
+          for b in "${bundles[@]}"; do
+            [ -f "$b.sig" ] || { echo "missing signature: $b.sig"; exit 1; }
+          done
+      # Installers only, never source: artifacts of a public repository can be downloaded by others.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuvola-${{ runner.os }}
+          retention-days: 1
+          path: |
+            target/release/*-setup.exe
+            target/release/*-setup.exe.sig
+            target/release/*.dmg
+            target/release/*.app.tar.gz
+            target/release/*.app.tar.gz.sig
+            target/release/*.AppImage
+            target/release/*.AppImage.sig
+            target/release/*.deb
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Muntahi-Safwan/nuvola-desktop
+          ref: v${{ inputs.version }}
+          token: ${{ secrets.NUVOLA_DESKTOP_READ_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libdbus-1-dev
+      - name: Public names
+        # No version in the names, so getnuvola.com can link to releases/latest/download/<name>.
+        run: cargo run --locked --example release_files -- dist public
+      - name: latest.json
+        run: cargo run --locked --example release_manifest -- public "$VERSION" > latest.json
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target main \
+            --title "Nuvola $VERSION" \
+            --notes "Nuvola $VERSION for Windows, macOS (Apple Silicon) and Linux. Installed apps update themselves." \
+            public/* latest.json

@@ -14,3 +14,17 @@ Each release has the same files, so `releases/latest/download/<file>` always get
 `latest.json`, the `.sig` files and `Nuvola.app.tar.gz` are for the app's built-in updater. Installed apps update themselves.
 
 Releases are published automatically from the desktop app's release workflow. This repository holds no source code.
+
+## Publishing a release
+
+The `release` workflow builds the app from its private source and publishes here. Tag the version in the desktop repository (`vX.Y.Z`, matching `Cargo.toml`), then open **Actions → release → Run workflow** and enter the version without the `v`.
+
+It needs these repository secrets:
+
+| Secret | What |
+| --- | --- |
+| `NUVOLA_DESKTOP_READ_TOKEN` | fine-grained token with Contents read-only on the desktop repository |
+| `CARGO_PACKAGER_SIGN_PRIVATE_KEY` | the update signing key |
+| `CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD` | its password |
+| `NUVOLA_GOOGLE_CLIENT_SECRET` | Google sign-in client secret for the desktop client |
+| `NUVOLA_SENTRY_DSN` | Sentry desktop project DSN |
