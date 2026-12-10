@@ -69,6 +69,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked
+      # cargo-packager can't turn a single 1024px PNG into a macOS icon (it only fits the 512@2x slot, which needs an
+      # "@2x" file name). Build a full .icns with Apple's tools and list it; Windows and Linux keep using the PNG.
+      - name: macOS icon
+        if: runner.os == 'macOS'
+        run: |
+          mkdir icon.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s assets/icon.png --out "icon.iconset/icon_${s}x${s}.png" >/dev/null
+            sips -z $((s * 2)) $((s * 2)) assets/icon.png --out "icon.iconset/icon_${s}x${s}@2x.png" >/dev/null
+          done
+          iconutil -c icns icon.iconset -o assets/icon.icns
+          sed -i '' 's|^icons = \["assets/icon.png"\]|icons = ["assets/icon.png", "assets/icon.icns"]|' Cargo.toml
+          grep -q 'assets/icon.icns' Cargo.toml || { echo "couldn't add the .icns to Cargo.toml's icons"; exit 1; }
       - name: Package
         shell: bash
         run: |
