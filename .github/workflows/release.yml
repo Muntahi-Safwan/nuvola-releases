@@ -46,8 +46,8 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # macos-14 is Apple Silicon: macOS builds are Apple Silicon only.
-        os: [windows-latest, macos-14, ubuntu-latest]
+        # macos-latest is Apple Silicon: macOS builds are Apple Silicon only.
+        os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     env:
       NUVOLA_GOOGLE_CLIENT_ID: 203398472223-jc66i9di7d9d1sopt0ouhvkuh7qm84vp.apps.googleusercontent.com
