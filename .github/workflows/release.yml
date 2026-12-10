@@ -75,7 +75,14 @@ jobs:
           case "${{ runner.os }}" in
             Windows) cargo packager --release --formats nsis ;;
             macOS) cargo packager --release --formats dmg,app ;;
-            Linux) cargo packager --release --formats appimage,deb ;;
+            # cargo-packager caches its AppImage launcher (AppRun) as 0744, and current appimagetool refuses a launcher
+            # other users can't run. When that happens: make it 0755, drop the half-built AppDir and package again.
+            Linux)
+              cargo packager --release --formats appimage,deb || {
+                chmod 755 "$HOME/.cache/.cargo-packager/AppImage/AppRun-x86_64"
+                rm -rf target/release/.cargo-packager/appimage
+                cargo packager --release --formats appimage,deb
+              } ;;
           esac
       - name: Every update bundle is signed
         shell: bash
