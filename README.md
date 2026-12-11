@@ -28,3 +28,7 @@ It needs these repository secrets:
 | `CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD` | its password |
 | `NUVOLA_GOOGLE_CLIENT_SECRET` | Google sign-in client secret for the desktop client |
 | `NUVOLA_SENTRY_DSN` | Sentry desktop project DSN |
+
+## Publishing the Android app
+
+Build the APK with EAS (`preview` profile), put its version and link in `android-release.env`, and push to main. The `android` workflow checks it and publishes it as `android-v<version>`, never as the latest release: that one must stay the desktop app, whose downloads and updater use it.

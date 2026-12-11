@@ -1,0 +1,40 @@
+name: android
+
+# Publishes the Android app: checks the APK that EAS built (the URL in android-release.env) and attaches it to its own
+# release, android-v<VERSION>. To release, change that file on main.
+on:
+  push:
+    branches: [main]
+    paths: [android-release.env]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the APK
+        run: |
+          set -euo pipefail
+          . ./android-release.env
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          curl -fsSL --retry 3 "$APK_URL" -o Nuvola.apk
+      - name: It is the release build of Nuvola
+        run: |
+          set -euo pipefail
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/aapt2" dump badging Nuvola.apk > badging.txt
+          grep -E "^package|[sS]dkVersion" badging.txt
+          grep -q "^package: name='app.nuvola.android' .*versionName='$VERSION'" badging.txt
+          if grep -q application-debuggable badging.txt; then echo "this is a debug build"; exit 1; fi
+          "$tools/apksigner" verify --print-certs Nuvola.apk
+          sha256sum Nuvola.apk
+      - name: Publish
+        # --latest=false: "latest" must stay the desktop release, where the desktop downloads and updater look.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-v$VERSION" --repo "$GITHUB_REPOSITORY" --target main --latest=false \
+            --title "Nuvola $VERSION for Android" --notes "Nuvola $VERSION for Android 7.0 or newer." Nuvola.apk
